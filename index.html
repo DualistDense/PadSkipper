@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0ea5e9" />
+    <meta name="description" content="PadSkipper — crowdsourced podcast ad skip PWA" />
+    <title>PadSkipper</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.14.3/cdn.min.js"></script>
+    <script defer src="/js/rss-parse.js"></script>
+    <script defer src="/js/playlist-idb.js"></script>
+    <script defer src="/js/padskipper.js"></script>
+  </head>
+  <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
+    <div
+      id="app"
+      class="mx-auto max-w-lg px-4 pb-52 pt-6"
+      x-data="padskipper()"
+      x-init="init()"
+      @popstate.window="popNav()"
+    >
+      <header class="mb-6 flex items-start justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-semibold tracking-tight text-sky-400">PadSkipper</h1>
+          <p class="mt-1 text-sm text-slate-400">Crowd ad maps · PWA · AirPods-friendly</p>
+        </div>
+        <button
+          type="button"
+          class="rounded-lg border border-slate-600 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800"
+          x-show="view !== 'feeds'"
+          x-cloak
+          @click="goFeeds()"
+        >
+          Home
+        </button>
+      </header>
+
+      <p class="mb-4 rounded-lg border border-rose-900/60 bg-rose-950/40 px-3 py-2 text-sm text-rose-200" x-show="error" x-text="error"></p>
+
+      <section x-show="view === 'feeds'" x-transition.opacity>
+        <h2 class="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">Shows</h2>
+        <ul class="space-y-2">
+          <template x-for="p in presets" :key="p.id">
+            <li>
+              <button
+                type="button"
+                class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-left text-slate-100 hover:border-sky-600 hover:bg-slate-800"
+                @click="pickPreset(p)"
+                x-text="p.title"
+              ></button>
+            </li>
+          </template>
+        </ul>
+        <button
+          type="button"
+          class="mt-4 w-full rounded-xl border border-dashed border-slate-600 py-3 text-slate-300 hover:border-sky-500 hover:text-sky-300"
+          @click="openSearch()"
+        >
+          Search podcasts (Podcast Index)
+        </button>
+      </section>
+
+      <section x-show="view === 'search'" x-transition.opacity x-cloak>
+        <div class="mb-3 flex items-center gap-2">
+          <button type="button" class="text-sky-400 hover:underline" @click="historyBack()">← Back</button>
+        </div>
+        <h2 class="mb-3 text-lg font-medium">Search</h2>
+        <form class="flex gap-2" @submit.prevent="runSearch()">
+          <input
+            x-model="searchQuery"
+            type="search"
+            placeholder="Show name…"
+            class="min-w-0 flex-1 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100 placeholder:text-slate-500"
+          />
+          <button
+            type="submit"
+            class="shrink-0 rounded-lg bg-sky-600 px-4 py-2 font-medium text-white hover:bg-sky-500"
+            :disabled="loading"
+          >
+            Go
+          </button>
+        </form>
+        <p class="mt-3 text-sm text-slate-500" x-show="loading">Searching…</p>
+        <ul class="mt-4 space-y-2">
+          <template x-for="f in searchResults" :key="f.id">
+            <li>
+              <button
+                type="button"
+                class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-left hover:border-sky-600"
+                @click="selectSearchFeed(f.url, f.title)"
+              >
+                <span class="block font-medium text-slate-100" x-text="f.title"></span>
+                <span class="mt-0.5 block truncate text-xs text-slate-500" x-text="f.url"></span>
+              </button>
+            </li>
+          </template>
+        </ul>
+        <p class="mt-4 text-sm text-slate-500" x-show="!loading && searchQuery && !searchResults.length">No results.</p>
+      </section>
+
+      <section x-show="view === 'episodes'" x-transition.opacity x-cloak>
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <button type="button" class="text-sky-400 hover:underline" @click="historyBack()">← Back</button>
+        </div>
+        <h2 class="text-lg font-medium leading-snug text-slate-100" x-text="currentFeedTitle"></h2>
+        <p class="mt-1 text-sm text-slate-500" x-show="loading">Loading episodes…</p>
+
+        <div class="mt-4 flex flex-wrap items-end gap-3">
+          <label class="text-sm text-slate-400">
+            Bucket size
+            <select
+              x-model.number="bucketSize"
+              class="ml-2 rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-slate-100"
+            >
+              <option :value="5">5</option>
+              <option :value="10">10</option>
+              <option :value="20">20</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600"
+            @click="playBucket()"
+            :disabled="!episodes.length"
+          >
+            Play bucket (oldest → newest)
+          </button>
+        </div>
+
+        <ul class="mt-4 max-h-[50vh] space-y-1 overflow-y-auto pr-1">
+          <template x-for="(ep, i) in episodes" :key="ep.guid + i">
+            <li>
+              <button
+                type="button"
+                class="flex w-full items-start gap-2 rounded-lg border border-transparent px-2 py-2 text-left hover:border-slate-600 hover:bg-slate-900"
+                @click="playOne(ep)"
+              >
+                <span class="mt-0.5 text-slate-600" x-text="i + 1 + '.'"></span>
+                <span class="flex-1 text-sm text-slate-200" x-text="ep.title"></span>
+              </button>
+            </li>
+          </template>
+        </ul>
+      </section>
+
+      <div
+        x-show="markModal"
+        x-cloak
+        class="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center"
+        @keydown.escape.window="dismissMarkModal()"
+      >
+        <div class="w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 p-5 shadow-xl" @click.stop>
+          <p class="text-sm font-medium text-sky-300">Mark ad segment?</p>
+          <p class="mt-2 text-sm text-slate-300" x-text="markModal?.label"></p>
+          <p class="mt-2 font-mono text-xs text-slate-500">
+            <span
+              x-text="markModal ? Math.floor(markModal.start / 60) + ':' + String(Math.floor(markModal.start % 60)).padStart(2,'0') : ''"
+            ></span>
+            →
+            <span
+              x-text="markModal ? Math.floor(markModal.end / 60) + ':' + String(Math.floor(markModal.end % 60)).padStart(2,'0') : ''"
+            ></span>
+          </p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button type="button" class="rounded-lg px-4 py-2 text-slate-400 hover:bg-slate-800" @click="dismissMarkModal()">
+              Dismiss
+            </button>
+            <button type="button" class="rounded-lg bg-sky-600 px-4 py-2 font-medium text-white hover:bg-sky-500" @click="submitMarkModal()">
+              Submit mark
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-800 bg-slate-900/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-slate-900/80">
+        <div class="mx-auto flex max-w-lg flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="min-w-0 flex-1 truncate text-sm font-medium text-slate-200" x-text="playingEpisode ? playingEpisode.title : 'Nothing playing'"></p>
+            <label class="flex shrink-0 items-center gap-2 text-xs text-slate-400">
+              <input type="checkbox" x-model="rawMode" class="rounded border-slate-600" />
+              Raw
+            </label>
+          </div>
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800" :class="confidenceClass()" title="Crowd signal"></div>
+          <p class="text-xs text-slate-500" x-text="confidenceLabel()"></p>
+          <template x-if="consensus && consensus.segments && consensus.segments.length">
+            <ul class="max-h-16 overflow-y-auto text-xs text-slate-400">
+              <template x-for="(s, i) in consensus.segments" :key="i">
+                <li>
+                  <span x-text="Math.floor(s.start/60)+':'+String(Math.floor(s.start%60)).padStart(2,'0')"></span>
+                  –
+                  <span x-text="Math.floor(s.end/60)+':'+String(Math.floor(s.end%60)).padStart(2,'0')"></span>
+                  · votes <span x-text="s.votes"></span>
+                  <span x-show="s.consensus" class="text-emerald-400"> · auto-skip</span>
+                </li>
+              </template>
+            </ul>
+          </template>
+          <audio id="player-audio" class="mt-1 w-full" controls preload="metadata"></audio>
+        </div>
+      </div>
+    </div>
+
+    <style>
+      [x-cloak] {
+        display: none !important;
+      }
+    </style>
+  </body>
+</html>

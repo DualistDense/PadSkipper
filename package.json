@@ -1,0 +1,11 @@
+{
+  "name": "padskipper",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev . --compatibility-date=2024-09-01",
+    "deploy": "wrangler pages deploy . --project-name=padskipper"
+  },
+  "devDependencies": {
+    "wrangler": "^3.99.0"
+  }
+}

@@ -1,0 +1,10 @@
+# Cloudflare Pages: bind KV in dashboard (Settings → Functions → KV bindings) or use wrangler pages project
+name = "padskipper"
+compatibility_date = "2024-09-01"
+
+# For `wrangler pages dev` from this directory (static + functions/)
+pages_build_output_dir = "."
+
+[[kv_namespaces]]
+binding = "MARKERS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
